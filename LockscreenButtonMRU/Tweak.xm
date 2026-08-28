@@ -156,5 +156,13 @@ void lx_ensureMRULyricsButton(MRUNowPlayingView *playerView) {
 %ctor {
     if (@available(iOS 16, *)) {
         lx_mruPreferences = [[HBPreferences alloc] initWithIdentifier: @"com.thatmarcel.tweaks.lyrication.hbprefs"];
+        // Must match LockscreenButton.xm's registerDefaults: this is a
+        // separate HBPreferences instance in a separate process, so it has
+        // no idea "showonlockscreen" defaults to true unless told here too -
+        // without this, an untouched switch reads as unset/false and the
+        // button never gets created.
+        [lx_mruPreferences registerDefaults: @{
+            @"showonlockscreen": @true
+        }];
     }
 }
