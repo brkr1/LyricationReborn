@@ -24,6 +24,7 @@ SUBPROJECTS += FetchingAgent
 SUBPROJECTS += SpotifyPlayerScreen
 SUBPROJECTS += ControlCenterModule
 SUBPROJECTS += LockscreenButton
+SUBPROJECTS += LockscreenButtonMRU
 SUBPROJECTS += MultiplaWidget
 SUBPROJECTS += FloatingOverlay
 SUBPROJECTS += Prefs

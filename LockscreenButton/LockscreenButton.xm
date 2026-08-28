@@ -1,5 +1,6 @@
 #import "../ScrollingLyricsViewController/LXScrollingLyricsViewControllerPresenter.h"
 #import <Cephei/HBPreferences.h>
+#import <notify.h>
 
 @interface SBCoverSheetPrimarySlidingViewController: UIViewController
 @end
@@ -676,199 +677,32 @@ UILongPressGestureRecognizer *flowLongPressGestureRecognizer;
 
 %end
 
-// iOS 16
-
-// Marker-file-gated, same pattern already proven on IslandAura/SporeReborn/
-// IslandVolume/SpotiLoveReborn this cycle: touch
-// /var/mobile/Documents/LyricationRebornDebug.enable (Filza/SSH) to turn on,
-// delete it to turn off, no respring needed.
-BOOL lx16_debugLoggingEnabled(void) {
-    return [[NSFileManager defaultManager] fileExistsAtPath: @"/var/mobile/Documents/LyricationRebornDebug.enable"];
-}
-
-void lx16_log(NSString *format, ...) {
-    if (!lx16_debugLoggingEnabled()) {
-        return;
-    }
-
-    va_list args;
-    va_start(args, format);
-    NSString *message = [[NSString alloc] initWithFormat: format arguments: args];
-    va_end(args);
-
-    NSString *line = [NSString stringWithFormat: @"[%@] %@\n", [NSDate date], message];
-    NSLog(@"[LyricationRebornDebug] %@", message);
-
-    NSString *path = @"/var/mobile/Documents/LyricationRebornDebug.log";
-    if (![[NSFileManager defaultManager] fileExistsAtPath: path]) {
-        [[NSFileManager defaultManager] createFileAtPath: path contents: nil attributes: nil];
-    }
-    NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath: path];
-    [handle seekToEndOfFile];
-    [handle writeData: [line dataUsingEncoding: NSUTF8StringEncoding]];
-    [handle closeFile];
-}
-
-@interface CSListItemActivityProvider: NSObject
-    - (NSDictionary*) activityItemsByBundleId;
-@end
-
-@interface ACUISActivityHostViewController: UIViewController
-    - (CSListItemActivityProvider*) delegate;
-@end
-
-@interface CSActivityItemViewController: UIViewController
-    - (ACUISActivityHostViewController*) activityHostViewController;
-@end
-
-@interface CSActivityItemContentView: UIView
-@end
-
-bool lx16_activity_view_is_now_playing_view(CSActivityItemContentView* questionedView) {
-    BOOL isNowPlayingView = false;
-    
-    CSActivityItemViewController* itemViewController = (CSActivityItemViewController*) questionedView.nextResponder;
-    if (itemViewController && [itemViewController isKindOfClass: %c(CSActivityItemViewController)]) {
-        ACUISActivityHostViewController* activityHostViewController = itemViewController.activityHostViewController;
-        if (activityHostViewController && [activityHostViewController isKindOfClass: %c(ACUISActivityHostViewController)]) {
-            CSListItemActivityProvider* ahvcDelegate = activityHostViewController.delegate;
-            if (ahvcDelegate && [ahvcDelegate isKindOfClass: %c(CSListItemActivityProvider)]) {
-                NSDictionary* activityItemsByBundleId = ahvcDelegate.activityItemsByBundleId;
-                if (activityItemsByBundleId && [activityItemsByBundleId isKindOfClass: [NSDictionary class]]) {
-                    NSArray* activityItems = activityItemsByBundleId[@"com.apple.MediaRemoteUI"];
-                    if (activityItems && [activityItems isKindOfClass: [NSArray class]] && activityItems.count > 0) {
-                        isNowPlayingView = true;
-                    }
-                }
-            }
-        }
-    }
-    
-    return isNowPlayingView;
-}
-
-// A recursive subtree dump (same technique that found
-// SBSystemApertureContainerView for IslandAura's live-tracking fix) proved
-// the real transport buttons can't be found by view introspection at all:
-// MediaRemoteUI renders every player's controls into a remote scene
-// (_UIScenePresentationView -> _UISceneLayerHostContainerView) that
-// SpringBoard only composites, not local views - the walk reached the leaf
-// (_UITouchPassthroughView) with zero real buttons anywhere underneath.
+// iOS 16+: LX itself now lives inside MediaRemoteUI (see
+// LockscreenButtonMRU/Tweak.xm), positioned against the real
+// MRUNowPlayingTransportControlsView frame instead of a fixed offset
+// guessed from this process's composited remote scene of it. That fixed
+// offset (previously kLXTopOffset = 110pt from the container's top) only
+// matched the lock screen widget's compact-pill layout; the tap-to-expand
+// full-screen state pushes the transport row to a different Y, and the
+// button stayed pinned where the compact row used to be - dropping below
+// the controls instead of sitting on the same line as them.
 //
-// A fixed distance from the container's TOP is the only thing that survives
-// content appended below it (NextUp 3's Up Next row, or anything else
-// appended there in the future) - anchoring from the bottom broke the
-// moment anything grew the container from below, no matter what
-// threshold/offset pair was chosen. Pinned via a real Auto Layout
-// constraint to container.topAnchor so it never needs to be recomputed on
-// resize. This constant was cross-checked two ways: measuring a real
-// screenshot comparison (with/without NextUp 3, transport row sits at the
-// same absolute screen position in both) and reproducing the old,
-// previously-correct height-based formula's own output for the pre-NextUp3
-// settled height (198pt: 198 - 47 - 41 = 110). Matches SpotiLoveReborn's
-// heart button, which sits at the same offset. Not pixel-perfect science -
-// may need a small manual nudge after a real device test.
-static const CGFloat kLXTopOffset = 110.0;
+// MediaRemoteUI can't present the lyrics overlay itself though -
+// LXScrollingLyricsViewControllerPresenter needs a UIWindow on a connected
+// UIWindowScene, which only SpringBoard's UIApplication has - so its tap
+// just posts this Darwin notification and this process is the one that
+// actually calls presenter.present.
+#define kLXPresentLyricsDarwinNotification "com.thatmarcel.tweaks.lyrication/presentLyrics"
 
-NSLayoutConstraint* lx16_lyricsButtonTopConstraint;
-
-%hook CSActivityItemContentView
-
-    %new
-    - (void) lxPresentLyrics {
-        adjustPresenterProgressDelay();
-
-        [presenter present];
-    }
-
-    - (void) layoutSubviews {
-        %orig;
-
-        BOOL isNowPlayingView = lx16_activity_view_is_now_playing_view(self);
-
-        if (!isNowPlayingView && lyricsButton && [self.subviews containsObject: lyricsButton]) {
-            [lyricsButton removeFromSuperview];
-            lyricsButton = nil;
-            lx16_lyricsButtonTopConstraint = nil;
-        }
-    }
-
-    - (void) didMoveToWindow {
-        %orig;
-        
-        if (@available(iOS 16, *)) {
-            if (![preferences boolForKey: @"showonlockscreen"]) {
-                return;
-            }
-            
-            // Make sure the button is only added to the now playing UI
-            // and not to other live activities
-            
-            BOOL isNowPlayingView = lx16_activity_view_is_now_playing_view(self);
-            
-            if (!isNowPlayingView) {
-                if (lyricsButton && [self.subviews containsObject: lyricsButton]) {
-                    [lyricsButton removeFromSuperview];
-                    lyricsButton = nil;
-                    lx16_lyricsButtonTopConstraint = nil;
-                }
-                
-                return;
-            }
-            
-            if (lyricsButton) {
-                if ([self.subviews containsObject: lyricsButton]) {
-                    return;
-                }
-
-                @try {
-                    if (lyricsButton.superview) {
-                        [lyricsButton removeFromSuperview];
-                    }
-                } @catch (id ignored) { }
-
-                lyricsButton = nil;
-                lx16_lyricsButtonTopConstraint = nil;
-            }
-
-            lyricsButton = [[UIButton alloc] init];
-            lyricsButton.translatesAutoresizingMaskIntoConstraints = false;
-
-            [lyricsButton setTitle: @"LX" forState: UIControlStateNormal];
-
-            [lyricsButton setTitleColor: [[UIColor labelColor] colorWithAlphaComponent: 0.5] forState: UIControlStateNormal];
-
-            if (lyricsButton.titleLabel) {
-                lyricsButton.titleLabel.font = [UIFont systemFontOfSize: 24.0 weight: UIFontWeightBold];
-            }
-
-            [self addSubview: lyricsButton];
-
-            lx16_lyricsButtonTopConstraint = [lyricsButton.topAnchor constraintEqualToAnchor: self.topAnchor constant: kLXTopOffset];
-            lx16_lyricsButtonTopConstraint.active = true;
-            [lyricsButton.leftAnchor constraintEqualToAnchor: self.leftAnchor constant: 24].active = true;
-            lx16_log(@"created LX button, container bounds=%@, topOffset=%.1f", NSStringFromCGRect(self.bounds), kLXTopOffset);
-
-
+%ctor {
+    int lxPresentLyricsToken;
+    notify_register_dispatch(kLXPresentLyricsDarwinNotification, &lxPresentLyricsToken, dispatch_get_main_queue(), ^(int t) {
+        if (!presenter) {
             presenter = [[LXScrollingLyricsViewControllerPresenter alloc] init];
             presenter.twitterAlertAllowed = true;
-            
-            [lyricsButton
-                addTarget: self
-                action: @selector(lxPresentLyrics)
-                forControlEvents: UIControlEventTouchUpInside
-            ];
-        }
-    }
-    
-    - (void) dealloc {
-        if (lyricsButton && self && self.subviews && [self.subviews containsObject: lyricsButton]) {
-            [lyricsButton removeFromSuperview];
-            lyricsButton = nil;
-            lx16_lyricsButtonTopConstraint = nil;
         }
 
-        %orig;
-    }
-
-%end
+        adjustPresenterProgressDelay();
+        [presenter present];
+    });
+}

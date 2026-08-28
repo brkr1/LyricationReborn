@@ -1,11 +1,11 @@
 Package: com.thatmarcel.tweaks.lyrication
-Name: Lyrication
+Name: Lyrication Reborn
 Depends: mobilesubstrate, com.opa334.ccsupport, ws.hbang.common (>= 1.11)
-Version: 2.5.1
+Version: 2.5.2
 Architecture: iphoneos-arm
-Description: Live Lyrics for music
-Maintainer: Marcel Braun
-Author: Marcel Braun
+Description: Live Lyrics on the Lock Screen/Control Center
+Maintainer: brkr1
+Author: brkr1
 Section: Tweaks
 Depiction: https://brkr1.github.io/repo/depictions/com.thatmarcel.tweaks.lyrication/depiction.json
 SileoDepiction: https://brkr1.github.io/repo/depictions/com.thatmarcel.tweaks.lyrication/depiction.json
