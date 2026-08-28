@@ -15,6 +15,7 @@
 // connected UIWindowScene, which only SpringBoard's UIApplication has here.
 // So the tap just signals across the process boundary; LockscreenButton.xm
 // (SpringBoard) is the one that actually calls presenter.present.
+#import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <notify.h>
 #import <Cephei/HBPreferences.h>
